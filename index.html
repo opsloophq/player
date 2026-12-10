@@ -101,7 +101,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   const DEFAULT_TRIM = 20;  // with no e= in the link, skip the last 20 seconds, where end-screen suggestions can appear
   const CUT_LEAD = 0.5;     // stop this far ahead of a known end-screen start
   const END_GAP = 0.4;      // with no end screen, stop just short of the end, before YouTube's "more videos" grid
-  const TOP_MASK_MS = 5000; // the title flashes at the top when playback starts or resumes
+  const TITLE_COVER_MS = 5000; // YouTube shows the title for a few seconds whenever playback starts or resumes
   const AD_WAIT_MS = 5000;  // no "playing" signal this long after a click means an ad; skip buttons appear at about 5s
 
   const $ = id => document.getElementById(id);
@@ -111,8 +111,10 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   if (params.get("l")) document.title = params.get("l");
   // e= is the second the end-screen suggestions start, or "none" if the video has no end screen
   const endScreenAt = params.get("e") === "none" ? Infinity : parseFloat(params.get("e"));
+  // h=1 marks a video whose YouTube title gives away the result. Everything inside the video itself is fine to see.
+  const hideTitle = params.get("h") === "1";
 
-  let player = null, mode = "loading", finished = false, topTimer = null, clickedAt = 0, stalledSince = 0;
+  let player = null, mode = "loading", finished = false, coverTimer = null, clickedAt = 0, stalledSince = 0;
 
   function cutAt(d) {
     if (endScreenAt === Infinity) return d - END_GAP;
@@ -127,12 +129,6 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     $("disc").hidden = !showDisc;
   }
   function setRing(on) { ["ringT", "ringB", "ringL", "ringR"].forEach(r => $(r).hidden = !on); }
-  function flashTopMask() {
-    clearTimeout(topTimer);
-    $("maskTop").hidden = false;
-    $("maskTop").style.opacity = 1;
-    topTimer = setTimeout(() => { $("maskTop").style.opacity = 0; }, TOP_MASK_MS);
-  }
   function fmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 
   if (!/^[A-Za-z0-9_-]{11}$/.test(id)) {
@@ -184,14 +180,11 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   function handleState(s) {
     if (s === 1) {
       if (finished) { player.pauseVideo(); return; }
-      mode = "playing";
+      if (mode === "playing" || mode === "covering") return;
       setRing(false);
-      $("curtain").hidden = true;
       $("adNote").hidden = true;
-      $("shield").hidden = $("btnClicks").getAttribute("aria-pressed") === "true";
-      flashTopMask();
-      $("btnPlay").textContent = "Pause";
-      $("shield").focus({ preventScroll: true });
+      $("maskTop").hidden = true;
+      if (hideTitle) cover(); else reveal();
     } else if (s === 2 && mode === "playing" && !finished) {
       mode = "paused";
       setCurtain("Paused", "Press Space or click to resume.", false);
@@ -200,6 +193,32 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     } else if (s === 0) {
       finish();
     }
+  }
+
+  function reveal() {
+    mode = "playing";
+    $("curtain").hidden = true;
+    $("shield").hidden = $("btnClicks").getAttribute("aria-pressed") === "true";
+    $("btnPlay").textContent = "Pause";
+    $("shield").focus({ preventScroll: true });
+  }
+
+  // Only for h=1 videos: play muted behind the curtain until the title fades, then go back to where playback started,
+  // so nothing is missed and nothing covers the picture once it shows.
+  function cover() {
+    mode = "covering";
+    const from = player.getCurrentTime();
+    const wasMuted = player.isMuted();
+    player.mute();
+    setCurtain(from < 1 ? "Starting…" : "Resuming…", "", false);
+    $("shield").hidden = false;
+    clearTimeout(coverTimer);
+    coverTimer = setTimeout(() => {
+      if (mode !== "covering") return;
+      player.seekTo(from, true);
+      if (!wasMuted) player.unMute();
+      reveal();
+    }, TITLE_COVER_MS);
   }
 
   function finish() {
@@ -221,16 +240,14 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     if (mode === "armed" && player && document.activeElement === player.getIframe()) starting();
   }, 0));
 
-  // Show the ad so its Skip button can be clicked. The title strip stays covered.
+  // Show the ad so its Skip button can be clicked. For h=1 videos the title strip stays covered.
   function showAd() {
     mode = "ad";
     stalledSince = 0;
     setRing(false);
     $("curtain").hidden = true;
     $("shield").hidden = true;
-    clearTimeout(topTimer);
-    $("maskTop").hidden = false;
-    $("maskTop").style.opacity = 1;
+    $("maskTop").hidden = !hideTitle;
     $("adNote").hidden = false;
   }
 
@@ -238,7 +255,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   setInterval(() => {
     if (!player || !player.getPlayerState) return;
     const s = player.getPlayerState(), now = Date.now();
-    if (s === 1 && mode !== "playing" && !finished) handleState(1);
+    if (s === 1 && mode !== "playing" && mode !== "covering" && !finished) handleState(1);
     if (mode === "armed" && s === 3) starting();
     if (mode === "starting" && now - clickedAt > AD_WAIT_MS) showAd();
     if (mode === "playing" && (s === 3 || s === -1)) {
