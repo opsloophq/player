@@ -37,7 +37,8 @@ body {
 
 /* Layers, bottom to top: player, masks, shield, curtain, ring */
 .mask { position: absolute; background: var(--stage); z-index: 2; pointer-events: none; }
-.mask.top { left: 0; right: 0; top: 0; height: 18%; transition: opacity .5s; }
+/* Covers only YouTube's title line. It also catches clicks so the title link can't open YouTube. */
+.mask.top { left: 0; right: 0; top: 0; height: 64px; pointer-events: auto; }
 .shield { position: absolute; inset: 0; z-index: 3; cursor: pointer; }
 .curtain {
   position: absolute; inset: 0; z-index: 4; background: var(--curtain);
@@ -101,7 +102,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   const DEFAULT_TRIM = 20;  // with no e= in the link, skip the last 20 seconds, where end-screen suggestions can appear
   const CUT_LEAD = 0.5;     // stop this far ahead of a known end-screen start
   const END_GAP = 0.4;      // with no end screen, stop just short of the end, before YouTube's "more videos" grid
-  const TITLE_COVER_MS = 5000; // YouTube shows the title for a few seconds whenever playback starts or resumes
+  const TITLE_SHOW_MS = 5000; // YouTube shows the title for a few seconds whenever playback starts or resumes
   const AD_WAIT_MS = 5000;  // no "playing" signal this long after a click means an ad; skip buttons appear at about 5s
 
   const $ = id => document.getElementById(id);
@@ -114,7 +115,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   // h=1 marks a video whose YouTube title gives away the result. Everything inside the video itself is fine to see.
   const hideTitle = params.get("h") === "1";
 
-  let player = null, mode = "loading", finished = false, coverTimer = null, clickedAt = 0, stalledSince = 0;
+  let player = null, mode = "loading", finished = false, stripUntil = 0, clickedAt = 0, stalledSince = 0;
 
   function cutAt(d) {
     if (endScreenAt === Infinity) return d - END_GAP;
@@ -180,11 +181,11 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   function handleState(s) {
     if (s === 1) {
       if (finished) { player.pauseVideo(); return; }
-      if (mode === "playing" || mode === "covering") return;
+      if (mode === "playing") return;
       setRing(false);
       $("adNote").hidden = true;
-      $("maskTop").hidden = true;
-      if (hideTitle) cover(); else reveal();
+      stripUntil = Date.now() + TITLE_SHOW_MS;
+      reveal();
     } else if (s === 2 && mode === "playing" && !finished) {
       mode = "paused";
       setCurtain("Paused", "Press Space or click to resume.", false);
@@ -198,27 +199,23 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   function reveal() {
     mode = "playing";
     $("curtain").hidden = true;
-    $("shield").hidden = $("btnClicks").getAttribute("aria-pressed") === "true";
+    $("shield").hidden = clicksOn();
     $("btnPlay").textContent = "Pause";
     $("shield").focus({ preventScroll: true });
+    updateStrip();
   }
 
-  // Only for h=1 videos: play muted behind the curtain until the title fades, then go back to where playback started,
-  // so nothing is missed and nothing covers the picture once it shows.
-  function cover() {
-    mode = "covering";
-    const from = player.getCurrentTime();
-    const wasMuted = player.isMuted();
-    player.mute();
-    setCurtain(from < 1 ? "Starting…" : "Resuming…", "", false);
-    $("shield").hidden = false;
-    clearTimeout(coverTimer);
-    coverTimer = setTimeout(() => {
-      if (mode !== "covering") return;
-      player.seekTo(from, true);
-      if (!wasMuted) player.unMute();
-      reveal();
-    }, TITLE_COVER_MS);
+  // Only for h=1 videos: a strip over YouTube's title line while the title can show. That's a few seconds after
+  // each start or resume, during an ad, and whenever clicks reach the video (hovering brings the title back).
+  // The picture below it is never covered.
+  function clicksOn() { return $("btnClicks").getAttribute("aria-pressed") === "true"; }
+  function updateStrip() {
+    $("maskTop").hidden = !(hideTitle && (mode === "ad" || clicksOn() || Date.now() < stripUntil));
+  }
+  // YouTube draws a larger title on big players and in fullscreen
+  function sizeStrip() {
+    const big = document.fullscreenElement || $("wrap").clientWidth >= 1000;
+    $("maskTop").style.height = big ? "92px" : "64px";
   }
 
   function finish() {
@@ -247,7 +244,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     setRing(false);
     $("curtain").hidden = true;
     $("shield").hidden = true;
-    $("maskTop").hidden = !hideTitle;
+    updateStrip();
     $("adNote").hidden = false;
   }
 
@@ -255,7 +252,8 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   setInterval(() => {
     if (!player || !player.getPlayerState) return;
     const s = player.getPlayerState(), now = Date.now();
-    if (s === 1 && mode !== "playing" && mode !== "covering" && !finished) handleState(1);
+    updateStrip();
+    if (s === 1 && mode !== "playing" && !finished) handleState(1);
     if (mode === "armed" && s === 3) starting();
     if (mode === "starting" && now - clickedAt > AD_WAIT_MS) showAd();
     if (mode === "playing" && (s === 3 || s === -1)) {
@@ -284,6 +282,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   function restart() {
     if (!player || mode === "armed" || mode === "loading" || mode === "starting" || mode === "ad") return;
     finished = false;
+    stripUntil = Date.now() + TITLE_SHOW_MS;
     player.seekTo(0, true);
     player.playVideo();
   }
@@ -304,7 +303,11 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     e.currentTarget.setAttribute("aria-pressed", String(on));
     e.currentTarget.textContent = on ? "Clicks allowed (turn off)" : "Allow clicks";
     if (mode === "playing") $("shield").hidden = on;
+    updateStrip();
   });
+  window.addEventListener("resize", sizeStrip);
+  document.addEventListener("fullscreenchange", sizeStrip);
+  sizeStrip();
   document.addEventListener("keydown", e => {
     if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
     if (e.key === " " || e.key === "k") { e.preventDefault(); toggle(); }
