@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Spoiler-Free Player</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%93%BA%3C/text%3E%3C/svg%3E">
 <style>
 /* One dark stage, controls underneath. The player is always covered except while it's actually playing. */
 :root {
@@ -320,6 +321,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
       else if (now - stalledSince > AD_WAIT_MS) showAd();
     } else stalledSince = 0;
     if (mode !== "playing") return;
+    if (!ccOn()) { try { const tr = player.getOption && player.getOption("captions", "track"); if (tr && tr.languageCode) { player.setOption("captions", "track", {}); player.unloadModule("captions"); } } catch (_) {} }
     const t = player.getCurrentTime(), d = player.getDuration();
     $("clock").textContent = fmt(t); $("ovClock").textContent = fmt(t);
     if (t > 10 && d > 0 && t < d - 15 && now - lastSaved > 5000) { store.set(POS_KEY, String(Math.floor(t))); lastSaved = now; }
@@ -368,7 +370,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     if (!player || !player.loadModule) return;
     try {
       if (ccOn()) { player.loadModule("captions"); player.setOption("captions", "track", { languageCode: "en" }); }
-      else player.unloadModule("captions");
+      else { player.setOption("captions", "track", {}); player.unloadModule("captions"); }
     } catch (_) {}
   }
   function toggleCC() { store.set("cc", ccOn() ? "0" : "1"); applyCC(); }
