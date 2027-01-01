@@ -41,7 +41,7 @@ body {
 /* Covers only YouTube's title line. It also catches clicks so the title link can't open YouTube. */
 .mask.top { left: 0; right: 0; top: 0; height: 64px; pointer-events: auto; }
 /* Always-on thin sliver over the top of YouTube's title line (Jesse, 2027-01-01): hides part of the title, leaves the picture. */
-.mask.sliver { left: 0; right: 0; top: 0; height: 18px; pointer-events: auto; }
+.mask.sliver { left: 0; right: 0; top: 0; height: 20px; pointer-events: auto; }
 .shield { position: absolute; inset: 0; z-index: 3; cursor: pointer; }
 .curtain {
   position: absolute; inset: 0; z-index: 4; background: var(--curtain);
@@ -271,7 +271,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   function sizeStrip() {
     const big = document.fullscreenElement || $("wrap").clientWidth >= 1000;
     $("maskTop").style.height = big ? "92px" : "64px";
-    $("maskSliver").style.height = big ? "22px" : "18px";
+    $("maskSliver").style.height = big ? "24px" : "20px";
   }
 
   function finish() {
