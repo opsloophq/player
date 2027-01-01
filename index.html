@@ -56,14 +56,21 @@ body {
 .ring.l { left: 0; top: 35%; bottom: 35%; width: 35%; }
 .ring.r { right: 0; top: 35%; bottom: 35%; width: 35%; }
 
-/* YouTube-style fullscreen icon: bottom-right of the video, shown while the pointer moves over the video */
-.fs {
-  position: absolute; right: 10px; bottom: 10px; z-index: 6; width: 44px; height: 44px; padding: 0;
-  display: grid; place-items: center; background: rgba(0,0,0,.55); border-radius: 8px;
-  opacity: 0; transition: opacity .2s; cursor: pointer;
+/* YouTube-style control bar along the bottom of the video: appears while the pointer moves, works in fullscreen.
+   Hidden before the first play and during ads, so it never covers YouTube's Skip button. */
+.bar {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 6px;
+  padding: 30px 12px 10px; background: linear-gradient(transparent, rgba(0,0,0,.75));
+  opacity: 0; pointer-events: none; transition: opacity .2s;
 }
-.wrap.active .fs, .fs:hover, .fs:focus-visible { opacity: 1; }
-.fs svg { width: 24px; height: 24px; fill: #fff; }
+.wrap.active .bar { opacity: 1; pointer-events: auto; }
+.bar button { background: rgba(255,255,255,.14); padding: 6px 10px; font-size: 14px; }
+.bar button:hover { background: rgba(255,255,255,.26); }
+.bar button[aria-pressed="true"] { background: var(--accent); color: #111; }
+.bar .clock { color: #fff; }
+.bar .sp { flex: 1; }
+.bar .fsb { width: 40px; height: 34px; padding: 0; display: grid; place-items: center; }
+.bar .fsb svg { width: 22px; height: 22px; fill: #fff; }
 .note { color: var(--muted); font-size: 13px; text-align: center; }
 a.yt { color: var(--muted); font-size: 13px; text-decoration: none; border-bottom: 1px dotted var(--muted); }
 a.yt:hover { color: var(--fg); }
@@ -94,15 +101,23 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   </div>
   <div class="ring t" id="ringT"></div><div class="ring b" id="ringB"></div>
   <div class="ring l" id="ringL"></div><div class="ring r" id="ringR"></div>
-  <button class="fs" id="btnFull" type="button" title="Fullscreen (F)" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path id="fsPath" d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+  <div class="bar" id="bar">
+    <button id="ovBack" type="button" title="Back 5 seconds (←)">−5s</button>
+    <button id="ovPlay" type="button" title="Play / pause (Space)">Pause</button>
+    <button id="ovFwd" type="button" title="Forward 5 seconds (→)">+5s</button>
+    <span class="clock" id="ovClock">0:00</span>
+    <span class="sp"></span>
+    <button id="ovCC" type="button" aria-pressed="false" title="Subtitles on/off (C)">CC</button>
+    <button class="fsb" id="btnFull" type="button" title="Fullscreen (F)" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+  </div>
 </div>
 <div class="note" id="resumeNote" hidden></div>
 <div class="adnote" id="adNote" hidden>Ad playing. Use YouTube's Skip button when it appears; the video starts right after.</div>
 
 <div class="controls">
-  <button id="btnBack" type="button" title="Back 10 seconds (←)">−10s</button>
+  <button id="btnBack" type="button" title="Back 5 seconds (←)">−5s</button>
   <button id="btnPlay" type="button" title="Play / pause (Space)">Pause</button>
-  <button id="btnFwd" type="button" title="Forward 10 seconds (→)">+10s</button>
+  <button id="btnFwd" type="button" title="Forward 5 seconds (→)">+5s</button>
   <span class="clock" id="clock">0:00</span>
   <button id="btnRestart" type="button">Restart</button>
   <button id="btnAuto" type="button" aria-pressed="false" title="Start videos automatically when the player opens (Chrome may still require a click)">Autoplay</button>
@@ -110,7 +125,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   <button id="btnClicks" type="button" aria-pressed="false" title="Let clicks reach the video, e.g. to skip an ad">Allow clicks</button>
   <a class="yt" id="ytLink" href="#" target="_blank" rel="noopener noreferrer" title="Opens the video on YouTube in a new tab. YouTube's page shows the title and suggested videos, which can give away results.">Open on YouTube ↗</a>
 </div>
-<div class="hint">Space pause · ← → 10s · F fullscreen · C subtitles. Plays to the end; YouTube's end-screen tiles may appear in the last seconds.</div>
+<div class="hint">Space pause · ← → 5s · F fullscreen · C subtitles. Plays to the end; YouTube's end-screen tiles may appear in the last seconds.</div>
 
 <script>
 (() => {
@@ -150,6 +165,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     $("curtainSmall").textContent = small || "";
     $("disc").hidden = !showDisc;
   }
+  function setPlayLabel(t) { $("btnPlay").textContent = t; $("ovPlay").textContent = t; }
   function setRing(on) { ["ringT", "ringB", "ringL", "ringR"].forEach(r => $(r).hidden = !on); }
   function fmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
 
@@ -224,7 +240,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
       mode = "paused";
       setCurtain("Paused", "Press Space or click to resume.", false);
       $("shield").hidden = false;
-      $("btnPlay").textContent = "Play";
+      setPlayLabel("Play");
     } else if (s === 0) {
       finish();
     }
@@ -234,7 +250,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     mode = "playing";
     $("curtain").hidden = true;
     $("shield").hidden = clicksOn();
-    $("btnPlay").textContent = "Pause";
+    setPlayLabel("Pause");
     $("shield").focus({ preventScroll: true });
     updateStrip();
   }
@@ -259,7 +275,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     try { player.pauseVideo(); } catch (_) {}
     setCurtain("Finished", "Mark it watched in the app. Restart plays it again.", false);
     $("shield").hidden = false;
-    $("btnPlay").textContent = "Play";
+    setPlayLabel("Play");
   }
 
   // A click on the play disc lands inside YouTube's frame; the page only sees itself lose focus
@@ -277,6 +293,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   // Show the ad so its Skip button can be clicked. For h=1 videos the title strip stays covered.
   function showAd() {
     mode = "ad";
+    $("wrap").classList.remove("active");
     stalledSince = 0;
     setRing(false);
     $("curtain").hidden = true;
@@ -300,7 +317,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     } else stalledSince = 0;
     if (mode !== "playing") return;
     const t = player.getCurrentTime(), d = player.getDuration();
-    $("clock").textContent = fmt(t);
+    $("clock").textContent = fmt(t); $("ovClock").textContent = fmt(t);
     if (t > 10 && d > 0 && t < d - 15 && now - lastSaved > 5000) { store.set(POS_KEY, String(Math.floor(t))); lastSaved = now; }
     if (d > 0 && t >= cutAt(d)) finish();
   }, 250);
@@ -332,14 +349,18 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
 
   $("shield").addEventListener("click", toggle);
   $("btnPlay").addEventListener("click", toggle);
-  $("btnBack").addEventListener("click", () => seek(-10));
-  $("btnFwd").addEventListener("click", () => seek(10));
+  $("btnBack").addEventListener("click", () => seek(-5));
+  $("btnFwd").addEventListener("click", () => seek(5));
   $("btnRestart").addEventListener("click", restart);
   $("btnFull").addEventListener("click", e => { e.stopPropagation(); fullscreen(); });
+  $("ovBack").addEventListener("click", e => { e.stopPropagation(); seek(-5); });
+  $("ovFwd").addEventListener("click", e => { e.stopPropagation(); seek(5); });
+  $("ovPlay").addEventListener("click", e => { e.stopPropagation(); toggle(); });
+  $("ovCC").addEventListener("click", e => { e.stopPropagation(); toggleCC(); });
   // Subtitles: remembered across videos
   function ccOn() { return store.get("cc") === "1"; }
   function applyCC() {
-    $("btnCC").setAttribute("aria-pressed", String(ccOn()));
+    $("btnCC").setAttribute("aria-pressed", String(ccOn())); $("ovCC").setAttribute("aria-pressed", String(ccOn()));
     if (!player || !player.loadModule) return;
     try {
       if (ccOn()) { player.loadModule("captions"); player.setOption("captions", "track", { languageCode: "en" }); }
@@ -358,9 +379,12 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   $("btnCC").setAttribute("aria-pressed", String(ccOn()));
   // Fullscreen icon shows while the pointer moves over the video, then fades after 2.5 s
   let idleTimer = 0;
-  function wake() { $("wrap").classList.add("active"); clearTimeout(idleTimer); idleTimer = setTimeout(() => $("wrap").classList.remove("active"), 2500); }
+  function wake() { if (!["playing", "paused", "finished"].includes(mode)) { $("wrap").classList.remove("active"); return; } $("wrap").classList.add("active"); clearTimeout(idleTimer); idleTimer = setTimeout(() => $("wrap").classList.remove("active"), 2500); }
   $("wrap").addEventListener("mousemove", wake);
   $("wrap").addEventListener("mouseleave", () => $("wrap").classList.remove("active"));
+  // keep the bar up while the pointer rests on it
+  $("bar").addEventListener("mouseenter", () => clearTimeout(idleTimer));
+  $("bar").addEventListener("mouseleave", wake);
   // Open on YouTube at the current time (deliberate: YouTube's page can show spoilers)
   $("ytLink").addEventListener("mousedown", () => {
     const t = player && player.getCurrentTime ? Math.floor(player.getCurrentTime()) : 0;
@@ -380,8 +404,8 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   document.addEventListener("keydown", e => {
     if (e.target.tagName === "BUTTON" && (e.key === " " || e.key === "Enter")) return;
     if (e.key === " " || e.key === "k") { e.preventDefault(); toggle(); }
-    else if (e.key === "ArrowLeft" || e.key === "j") seek(-10);
-    else if (e.key === "ArrowRight" || e.key === "l") seek(10);
+    else if (e.key === "ArrowLeft" || e.key === "j") seek(-5);
+    else if (e.key === "ArrowRight" || e.key === "l") seek(5);
     else if (e.key === "f") fullscreen();
     else if (e.key === "c") toggleCC();
   });
