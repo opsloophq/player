@@ -105,6 +105,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   <button id="btnFwd" type="button" title="Forward 10 seconds (→)">+10s</button>
   <span class="clock" id="clock">0:00</span>
   <button id="btnRestart" type="button">Restart</button>
+  <button id="btnAuto" type="button" aria-pressed="false" title="Start videos automatically when the player opens (Chrome may still require a click)">Autoplay</button>
   <button id="btnCC" type="button" aria-pressed="false" title="Subtitles on/off (C)">CC</button>
   <button id="btnClicks" type="button" aria-pressed="false" title="Let clicks reach the video, e.g. to skip an ad">Allow clicks</button>
   <a class="yt" id="ytLink" href="#" target="_blank" rel="noopener noreferrer" title="Opens the video on YouTube in a new tab. YouTube's page shows the title and suggested videos, which can give away results.">Open on YouTube ↗</a>
@@ -133,6 +134,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
                   set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} },
                   del: k => { try { localStorage.removeItem(k); } catch (_) {} } };
   const POS_KEY = "pos:" + id;
+  const autoOn = () => store.get("autoplay") === "1";
   let resumeChecked = false, lastSaved = 0;
   let player = null, mode = "loading", finished = false, stripUntil = 0, clickedAt = 0, stalledSince = 0;
 
@@ -171,7 +173,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
       videoId: id,
       playerVars: {
         controls: 0, rel: 0, iv_load_policy: 3, disablekb: 1, fs: 0,
-        playsinline: 1, modestbranding: 1, cc_load_policy: 0, origin: location.origin
+        playsinline: 1, modestbranding: 1, cc_load_policy: 0, origin: location.origin, autoplay: autoOn() ? 1 : 0
       },
       events: {
         onReady: () => {
@@ -183,6 +185,8 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
           }).observe(frame, { attributes: true, attributeFilter: ["title"] });
           mode = "armed";
           setCurtain("Click to play", "", true);
+          // Autoplay: Chrome allows it with sound only on sites you use regularly; if it's refused we stay on "Click to play"
+          if (autoOn()) { try { player.playVideo(); } catch (_) {} }
         },
         onStateChange: e => handleState(e.data),
         onError: e => {
@@ -344,6 +348,13 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
   }
   function toggleCC() { store.set("cc", ccOn() ? "0" : "1"); applyCC(); }
   $("btnCC").addEventListener("click", toggleCC);
+  $("btnAuto").setAttribute("aria-pressed", String(autoOn()));
+  $("btnAuto").addEventListener("click", () => {
+    store.set("autoplay", autoOn() ? "0" : "1");
+    $("btnAuto").setAttribute("aria-pressed", String(autoOn()));
+    // Turning it on before the video starts also starts it now (this click counts as the user gesture)
+    if (autoOn() && mode === "armed" && player) { try { player.playVideo(); } catch (_) {} }
+  });
   $("btnCC").setAttribute("aria-pressed", String(ccOn()));
   // Fullscreen icon shows while the pointer moves over the video, then fades after 2.5 s
   let idleTimer = 0;
