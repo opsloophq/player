@@ -229,6 +229,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
       $("adNote").hidden = true;
       stripUntil = Date.now() + TITLE_SHOW_MS;
       reveal();
+      enforceCC();
       if (!resumeChecked) {
         resumeChecked = true;
         const at = parseFloat(store.get(POS_KEY) || "0");
@@ -321,7 +322,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
       else if (now - stalledSince > AD_WAIT_MS) showAd();
     } else stalledSince = 0;
     if (mode !== "playing") return;
-    if (!ccOn()) { try { const tr = player.getOption && player.getOption("captions", "track"); if (tr && tr.languageCode) { player.setOption("captions", "track", {}); player.unloadModule("captions"); } } catch (_) {} }
+    if (!ccOn() && now - (window.__ccAt || 0) > 2000) { window.__ccAt = now; ccOff(); }
     const t = player.getCurrentTime(), d = player.getDuration();
     $("clock").textContent = fmt(t); $("ovClock").textContent = fmt(t);
     if (t > 10 && d > 0 && t < d - 15 && now - lastSaved > 5000) { store.set(POS_KEY, String(Math.floor(t))); lastSaved = now; }
@@ -339,6 +340,7 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     let t = player.getCurrentTime() + delta;
     t = Math.max(0, d > 0 ? Math.min(t, cutAt(d) - 1) : t);
     player.seekTo(t, true);
+    enforceCC();
   }
   function restart() {
     if (!player || mode === "armed" || mode === "loading" || mode === "starting" || mode === "ad") return;
@@ -373,6 +375,9 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
       else { player.setOption("captions", "track", {}); player.unloadModule("captions"); }
     } catch (_) {}
   }
+  function ccOff() { try { player.setOption("captions", "track", {}); player.unloadModule("captions"); } catch (_) {} }
+  // YouTube re-shows captions on resize/fullscreen, seeks and resumes, from its own remembered preference
+  function enforceCC() { if (ccOn() || !player || !player.unloadModule) return; ccOff(); setTimeout(ccOff, 400); setTimeout(ccOff, 1500); }
   function toggleCC() { store.set("cc", ccOn() ? "0" : "1"); applyCC(); }
   $("btnCC").addEventListener("click", toggleCC);
   $("btnAuto").setAttribute("aria-pressed", String(autoOn()));
@@ -404,8 +409,8 @@ button[aria-pressed="true"] { background: var(--accent); color: #111; }
     if (mode === "playing") $("shield").hidden = on;
     updateStrip();
   });
-  window.addEventListener("resize", sizeStrip);
-  document.addEventListener("fullscreenchange", sizeStrip);
+  window.addEventListener("resize", () => { sizeStrip(); enforceCC(); });
+  document.addEventListener("fullscreenchange", () => { sizeStrip(); enforceCC(); });
   sizeStrip();
   document.addEventListener("keydown", e => {
     if (e.target.tagName === "BUTTON" && e.key === "Enter") return;  // Space never "re-presses" a focused button
